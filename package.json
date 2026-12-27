@@ -1,0 +1,31 @@
+{
+  "name": "mountain-weather-widget",
+  "productName": "Mountain Weather Widget",
+  "desktopName": "mountain-weather-widget.desktop",
+  "version": "1.0.0",
+  "description": "A compact desktop widget showing local weather from Windy and avalanche conditions from Avalanche Canada.",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "start:x11": "electron . --ozone-platform=x11",
+    "start:wayland": "electron . --ozone-platform=wayland",
+    "test": "node --test",
+    "check:data": "node scripts/check-data.js",
+    "install-launcher": "bash scripts/install-launcher.sh",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder --publish never",
+    "dist:linux": "electron-builder --linux --x64 --publish never",
+    "dist:win": "electron-builder --win --x64 --publish never",
+    "dist:mac": "electron-builder --mac --universal --publish never"
+  },
+  "author": "Mountain Weather Widget",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "devDependencies": {
+    "electron": "^40.0.0",
+    "electron-builder": "^26.18.0"
+  }
+}

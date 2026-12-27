@@ -1,0 +1,57 @@
+appId: com.mountainweather.widget
+productName: Mountain Weather Widget
+copyright: Copyright © 2026 Mountain Weather Widget
+
+directories:
+  output: dist
+  buildResources: build
+
+files:
+  - main.js
+  - preload.js
+  - package.json
+  - LICENSE
+  - lib/**/*
+  - renderer/**/*
+  - assets/icon.png
+
+asar: true
+npmRebuild: false
+
+linux:
+  target:
+    - AppImage
+  icon: build/icon.png
+  category: Utility
+  executableName: mountain-weather-widget
+  syncDesktopName: true
+  artifactName: Mountain-Weather-Widget-${version}-${arch}.${ext}
+
+win:
+  target:
+    - nsis
+  icon: build/icon.png
+  artifactName: Mountain-Weather-Widget-Setup-${version}.${ext}
+
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Mountain Weather Widget
+  runAfterFinish: true
+  packElevateHelper: false
+
+mac:
+  target:
+    - dmg
+  icon: build/icon.png
+  category: public.app-category.weather
+  artifactName: Mountain-Weather-Widget-${version}-universal.${ext}
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+
+dmg:
+  title: ${productName} ${version}

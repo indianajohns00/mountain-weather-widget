@@ -1,0 +1,98 @@
+name: Build installers
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux
+            os: ubuntu-latest
+            command: npm run dist:linux
+            artifact: linux-appimage
+          - platform: Windows
+            os: windows-latest
+            command: npm run dist:win
+            artifact: windows-installer
+          - platform: macOS
+            os: macos-latest
+            command: npm run dist:mac
+            artifact: macos-dmg
+
+    steps:
+      - name: Check out the project
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build the installer
+        run: ${{ matrix.command }}
+        env:
+          CSC_LINK: ${{ matrix.platform == 'Windows' && secrets.WINDOWS_CSC_LINK || matrix.platform == 'macOS' && secrets.MACOS_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.platform == 'Windows' && secrets.WINDOWS_CSC_KEY_PASSWORD || matrix.platform == 'macOS' && secrets.MACOS_CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ matrix.platform == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.platform == 'macOS' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ matrix.platform == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ matrix.platform == 'macOS' && secrets.MACOS_CSC_LINK != '' }}
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.AppImage
+          if-no-files-found: error
+
+  release:
+    name: Attach installers to the release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all installers
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          body: |
+            ## Download
+
+            Choose the installer for your computer:
+
+            - **Windows:** `Mountain-Weather-Widget-Setup-*.exe`
+            - **macOS:** `Mountain-Weather-Widget-*-universal.dmg`
+            - **Linux:** `Mountain-Weather-Widget-*-x86_64.AppImage`
+
+            **First launch:** until code-signing certificates are configured, Windows SmartScreen and macOS Gatekeeper will warn about the installer. On Windows choose **More info → Run anyway**. On macOS, right-click the app and choose **Open** (or allow it in **System Settings → Privacy & Security → Open Anyway**). On Linux, make the AppImage executable before running it.
+
+            The app displays local weather from Windy.com and avalanche conditions from Avalanche Canada. It opens in Golden, British Columbia by default; the location and forecast region can be changed in Settings.

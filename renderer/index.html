@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-src https://embed.windy.com; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  >
+  <meta name="color-scheme" content="light dark">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mountain Weather Widget</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="icon-pin" viewBox="0 0 24 24">
+      <path d="M12 17v5"/>
+      <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>
+    </symbol>
+    <symbol id="icon-refresh" viewBox="0 0 24 24">
+      <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+      <path d="M3 3v5h5"/>
+      <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+      <path d="M16 16h5v5"/>
+    </symbol>
+    <symbol id="icon-moon" viewBox="0 0 24 24">
+      <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+    </symbol>
+    <symbol id="icon-sun" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="4"/>
+      <path d="M12 2v2"/>
+      <path d="M12 20v2"/>
+      <path d="m4.93 4.93 1.41 1.41"/>
+      <path d="m17.66 17.66 1.41 1.41"/>
+      <path d="M2 12h2"/>
+      <path d="M20 12h2"/>
+      <path d="m6.34 17.66-1.41 1.41"/>
+      <path d="m19.07 4.93-1.41 1.41"/>
+    </symbol>
+    <symbol id="icon-sliders" viewBox="0 0 24 24">
+      <path d="M20 7h-9"/>
+      <path d="M14 17H5"/>
+      <circle cx="7" cy="7" r="3"/>
+      <circle cx="17" cy="17" r="3"/>
+    </symbol>
+    <symbol id="icon-x" viewBox="0 0 24 24">
+      <path d="M18 6 6 18"/>
+      <path d="m6 6 12 12"/>
+    </symbol>
+    <symbol id="icon-arrow-up-right" viewBox="0 0 24 24">
+      <path d="M7 17 17 7"/>
+      <path d="M7 7h10v10"/>
+    </symbol>
+    <symbol id="icon-warning" viewBox="0 0 24 24">
+      <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/>
+      <path d="M12 9v4"/>
+      <path d="M12 17h.01"/>
+    </symbol>
+  </svg>
+
+  <div class="shell" id="shell">
+    <div class="panel" id="panel">
+      <header class="hero" id="hero">
+        <svg class="hero-art" viewBox="0 0 444 90" preserveAspectRatio="none" aria-hidden="true">
+          <path class="hero-ridge hero-ridge-back" d="M0 72 40 41 70 59 112 22 150 54 190 30 228 58 265 36 302 64 346 26 390 58 444 32V90H0Z"/>
+          <path class="hero-ridge hero-ridge-front" d="M0 82 48 56 88 72 125 50 165 74 206 52 243 68 288 42 331 70 374 52 416 70 444 60V90H0Z"/>
+        </svg>
+
+        <div class="hero-copy">
+          <p class="hero-eyebrow">Local mountain conditions</p>
+          <h1 id="place-primary">Golden</h1>
+          <p class="hero-sub" id="place-secondary">British Columbia</p>
+        </div>
+
+        <div class="hero-actions">
+          <button
+            class="icon-button"
+            id="pin-button"
+            type="button"
+            aria-label="Keep widget on top"
+            aria-pressed="true"
+            title="Keep widget on top"
+            hidden
+          >
+            <svg class="icon" aria-hidden="true"><use href="#icon-pin"></use></svg>
+          </button>
+          <button
+            class="icon-button"
+            id="theme-button"
+            type="button"
+            aria-label="Switch to dark mode"
+            title="Switch to dark mode"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#icon-moon"></use></svg>
+          </button>
+          <button
+            class="icon-button"
+            id="refresh-button"
+            type="button"
+            aria-label="Refresh weather and avalanche data"
+            title="Refresh weather and avalanche data"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#icon-refresh"></use></svg>
+          </button>
+          <button
+            class="icon-button"
+            id="settings-button"
+            type="button"
+            aria-label="Open settings"
+            title="Settings"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#icon-sliders"></use></svg>
+          </button>
+          <button
+            class="icon-button is-danger"
+            id="close-button"
+            type="button"
+            aria-label="Close widget"
+            title="Close widget"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#icon-x"></use></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="content" id="content">
+        <section class="card weather-card" aria-labelledby="weather-heading">
+          <div class="card-heading">
+            <div>
+              <p class="eyebrow">Local forecast</p>
+              <h2 id="weather-heading">Weather</h2>
+            </div>
+            <a
+              class="text-link"
+              data-windy-link
+              data-external
+              href="https://www.windy.com/"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Windy map
+              <svg class="icon" aria-hidden="true"><use href="#icon-arrow-up-right"></use></svg>
+            </a>
+          </div>
+
+          <div class="weather-frame-wrap is-loading" id="weather-wrap">
+            <iframe
+              class="weather-frame"
+              id="windy-frame"
+              title="Windy weather forecast"
+              scrolling="no"
+              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"
+            ></iframe>
+            <div class="weather-loading" id="weather-loading">
+              <span class="spinner" aria-hidden="true"></span>
+              <span>Loading Windy forecast…</span>
+            </div>
+          </div>
+
+          <div class="weather-foot">
+            <span>Forecast by <a data-windy-link data-external href="https://www.windy.com/" target="_blank" rel="noreferrer">Windy.com</a></span>
+            <span>Map data © <a data-external href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors</span>
+          </div>
+        </section>
+
+        <section class="card avalanche-card" id="avalanche-card" aria-label="Avalanche conditions">
+          <div class="avalanche-loading" id="avalanche-loading">
+            <div class="skel skel-eyebrow" aria-hidden="true"></div>
+            <div class="skel skel-title" aria-hidden="true"></div>
+            <div class="skel skel-banner" aria-hidden="true"></div>
+            <div class="skel skel-tabs" aria-hidden="true"></div>
+            <div class="skel-grid" aria-hidden="true">
+              <div class="skel skel-tile"></div>
+              <div class="skel skel-tile"></div>
+              <div class="skel skel-tile"></div>
+            </div>
+            <div class="skel skel-line" aria-hidden="true"></div>
+            <div class="skel skel-line skel-line-short" aria-hidden="true"></div>
+            <p class="loading-copy" role="status"><span class="spinner" aria-hidden="true"></span>Loading avalanche conditions…</p>
+          </div>
+
+          <div class="avalanche-error" id="avalanche-error" hidden>
+            <h2 class="error-title">Avalanche forecast unavailable</h2>
+            <p class="error-message" id="avalanche-error-message">The forecast could not be loaded.</p>
+            <div class="button-row">
+              <button class="button primary" id="avalanche-retry" type="button">Try again</button>
+              <button class="button secondary" id="avalanche-settings" type="button">Settings</button>
+              <a class="text-link" data-external href="https://avalanche.ca/forecasts" target="_blank" rel="noreferrer">
+                Open avalanche.ca
+                <svg class="icon" aria-hidden="true"><use href="#icon-arrow-up-right"></use></svg>
+              </a>
+            </div>
+          </div>
+
+          <div class="avalanche-data" id="avalanche-data" hidden>
+            <div class="avalanche-head">
+              <div class="avalanche-heading">
+                <p class="eyebrow" id="avalanche-source">Avalanche Canada</p>
+                <div class="avalanche-title-row">
+                  <h2 class="avalanche-title" id="avalanche-title"></h2>
+                  <span class="auto-pill" id="auto-pill" hidden>Nearest</span>
+                </div>
+              </div>
+            </div>
+
+            <a
+              class="spaw-banner"
+              id="spaw-banner"
+              data-external
+              href="https://avalanche.ca/spaw"
+              target="_blank"
+              rel="noreferrer"
+              hidden
+            >
+              <svg class="icon" aria-hidden="true"><use href="#icon-warning"></use></svg>
+              <span>Special avalanche warning in effect</span>
+              <svg class="icon spaw-arrow" aria-hidden="true"><use href="#icon-arrow-up-right"></use></svg>
+            </a>
+
+            <div class="day-tabs" id="day-tabs" role="group" aria-label="Forecast day"></div>
+            <div class="danger-grid" id="danger-grid" role="list" aria-label="Danger ratings by elevation"></div>
+            <p class="no-ratings" id="no-ratings" hidden>No danger ratings are posted for this forecast period.</p>
+
+            <div class="problem-row" id="problem-row" hidden>
+              <span class="problem-label">Watch for</span>
+              <div class="problem-chips" id="problem-chips"></div>
+            </div>
+
+            <p class="highlight" id="avalanche-highlight"></p>
+
+            <div class="avalanche-foot">
+              <span class="issued" id="avalanche-issued"></span>
+              <a
+                class="text-link"
+                id="avalanche-link"
+                data-external
+                href="https://avalanche.ca/forecasts"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Full forecast
+                <svg class="icon" aria-hidden="true"><use href="#icon-arrow-up-right"></use></svg>
+              </a>
+            </div>
+
+            <div class="inline-warning" id="avalanche-warning" role="status" hidden></div>
+          </div>
+        </section>
+      </main>
+
+      <div class="sheet-backdrop" id="settings-backdrop" hidden>
+        <section
+          class="sheet"
+          id="settings-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="settings-title"
+          tabindex="-1"
+        >
+          <div class="sheet-header">
+            <h2 id="settings-title">Settings</h2>
+            <button class="sheet-close" id="settings-close" type="button" aria-label="Close settings" title="Close settings">
+              <svg class="icon" aria-hidden="true"><use href="#icon-x"></use></svg>
+            </button>
+          </div>
+          <p class="sheet-intro">Choose how the widget looks and what place it shows. The weather location and the avalanche forecast region are separate settings.</p>
+
+          <form id="settings-form" novalidate>
+            <div class="field">
+              <label for="theme-select">Appearance</label>
+              <select id="theme-select" name="theme">
+                <option value="system">Follow system</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+              <p class="field-help">Follow system changes with your desktop’s light or dark setting. The header button sets Light or Dark directly.</p>
+            </div>
+
+            <div class="field">
+              <label for="place-input">Location label</label>
+              <input
+                id="place-input"
+                name="placeName"
+                type="text"
+                maxlength="90"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Town, Province"
+              >
+              <p class="field-help">Shown in the header. The coordinates below control the Windy forecast.</p>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="latitude-input">Latitude</label>
+                <input id="latitude-input" name="latitude" type="number" inputmode="decimal" step="any" min="-90" max="90">
+              </div>
+              <div class="field">
+                <label for="longitude-input">Longitude</label>
+                <input id="longitude-input" name="longitude" type="number" inputmode="decimal" step="any" min="-180" max="180">
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="region-select">Avalanche forecast region</label>
+              <select id="region-select" name="avalancheAreaId"></select>
+              <p class="field-help" id="region-help">Automatic picks Avalanche Canada’s closest forecast area to the weather coordinates. You can choose a specific mountain region instead.</p>
+            </div>
+
+            <label class="checkbox-row" id="pin-row" for="pin-checkbox" hidden>
+              <input id="pin-checkbox" name="alwaysOnTop" type="checkbox">
+              <span>Keep the widget above other windows</span>
+            </label>
+            <p class="pin-note" id="pin-unavailable" hidden>This desktop doesn’t let ordinary app windows stay above others, so the pin option isn’t available here.</p>
+
+            <p class="sheet-source">Weather comes from the official Windy.com embed. Avalanche forecasts come from Avalanche Canada’s public data service. Mountain forecasts are a snapshot: always read the full forecast and check current conditions.</p>
+
+            <p class="form-error" id="settings-error" role="alert" hidden></p>
+
+            <div class="form-actions">
+              <button class="button secondary" id="settings-cancel" type="button">Cancel</button>
+              <button class="button primary" id="settings-save" type="submit">Save changes</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div class="sr-only" id="live-status" aria-live="polite" aria-atomic="true"></div>
+  <script src="app.js"></script>
+</body>
+</html>
