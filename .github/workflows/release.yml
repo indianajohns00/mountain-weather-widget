@@ -26,10 +26,10 @@ jobs:
             command: npm run dist:win
             artifact: windows-installer
           - platform: macOS
-            # macos-latest currently uses an arm64 runner pool that can queue for
-            # more than 15 minutes. The Intel image is faster to acquire and still
-            # produces the universal DMG.
-            os: macos-15-intel
+            # Standard macOS runner queues can be slow. The current Intel image
+            # produces the universal DMG and has been less contended than the
+            # arm64/macOS-latest pool.
+            os: macos-26-intel
             command: npm run dist:mac
             artifact: macos-dmg
 
