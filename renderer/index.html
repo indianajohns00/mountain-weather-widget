@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-src https://embed.windy.com; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; font-src 'self'; frame-src https://embed.windy.com https://spotwx.com; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
   >
   <meta name="color-scheme" content="light dark">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mountain Weather Widget</title>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -55,6 +56,14 @@
       <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/>
       <path d="M12 9v4"/>
       <path d="M12 17h.01"/>
+    </symbol>
+    <symbol id="icon-search" viewBox="0 0 24 24">
+      <circle cx="11" cy="11" r="8"/>
+      <path d="m21 21-4.3-4.3"/>
+    </symbol>
+    <symbol id="icon-map-pin" viewBox="0 0 24 24">
+      <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/>
+      <circle cx="12" cy="10" r="3"/>
     </symbol>
   </svg>
 
@@ -130,36 +139,29 @@
               <p class="eyebrow">Local forecast</p>
               <h2 id="weather-heading">Weather</h2>
             </div>
-            <a
-              class="text-link"
-              data-windy-link
-              data-external
-              href="https://www.windy.com/"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Windy map
-              <svg class="icon" aria-hidden="true"><use href="#icon-arrow-up-right"></use></svg>
-            </a>
+            <div class="provider-switch" id="weather-provider-switch" role="group" aria-label="Forecast source">
+              <button class="provider-button" type="button" data-weather-provider="windy" aria-pressed="true">Windy</button>
+              <button class="provider-button" type="button" data-weather-provider="spotwx" aria-pressed="false">SpotWx</button>
+            </div>
           </div>
 
           <div class="weather-frame-wrap is-loading" id="weather-wrap">
             <iframe
               class="weather-frame"
-              id="windy-frame"
-              title="Windy weather forecast"
+              id="weather-frame"
+              title="Weather forecast"
               scrolling="no"
               sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"
             ></iframe>
             <div class="weather-loading" id="weather-loading">
               <span class="spinner" aria-hidden="true"></span>
-              <span>Loading Windy forecast…</span>
+              <span id="weather-loading-text">Loading Windy forecast…</span>
             </div>
           </div>
 
           <div class="weather-foot">
-            <span>Forecast by <a data-windy-link data-external href="https://www.windy.com/" target="_blank" rel="noreferrer">Windy.com</a></span>
-            <span>Map data © <a data-external href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors</span>
+            <span>Forecast by <a id="weather-provider-link" data-external href="https://www.windy.com/" target="_blank" rel="noreferrer">Windy.com</a></span>
+            <span id="weather-map-credit">Map data © <a data-external href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors</span>
           </div>
         </section>
 
@@ -278,16 +280,27 @@
 
             <div class="field">
               <label for="place-input">Location label</label>
-              <input
-                id="place-input"
-                name="placeName"
-                type="text"
-                maxlength="90"
-                autocomplete="off"
-                spellcheck="false"
-                placeholder="Town, Province"
-              >
-              <p class="field-help">Shown in the header. The coordinates below control the Windy forecast.</p>
+              <div class="place-search" id="place-search">
+                <div class="place-search-field">
+                  <svg class="icon place-search-icon" aria-hidden="true"><use href="#icon-search"></use></svg>
+                  <input
+                    id="place-input"
+                    name="placeName"
+                    type="text"
+                    maxlength="90"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="Search for a town or place"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded="false"
+                    aria-controls="place-suggestions"
+                    aria-describedby="place-search-status"
+                  >
+                </div>
+                <div class="place-suggestions" id="place-suggestions" role="listbox" aria-label="Matching places" hidden></div>
+              </div>
+              <p class="field-help place-search-status" id="place-search-status" role="status" aria-live="polite">Type a place name and choose a suggestion to fill the coordinates. You can also type your own label.</p>
             </div>
 
             <div class="field-row">
@@ -298,6 +311,28 @@
               <div class="field">
                 <label for="longitude-input">Longitude</label>
                 <input id="longitude-input" name="longitude" type="number" inputmode="decimal" step="any" min="-180" max="180">
+              </div>
+            </div>
+
+            <div class="map-pick-row" id="map-pick-row">
+              <button type="button" class="button secondary map-pick-button" id="map-pick-button" aria-expanded="false" aria-controls="map-picker">
+                <svg class="icon" aria-hidden="true"><use href="#icon-map-pin"></use></svg>
+                Choose on map
+              </button>
+              <p class="field-help map-pick-help">Click a spot on the map to fill both coordinates.</p>
+            </div>
+
+            <div class="map-picker" id="map-picker" hidden>
+              <h3 class="map-picker-title">Choose a forecast point</h3>
+              <p class="field-help map-picker-hint">Click the map to move the marker, then use that spot.</p>
+              <div class="map-picker-canvas" id="map-canvas" tabindex="0" aria-label="Interactive map. Click to choose a forecast point."></div>
+              <div class="map-picker-meta">
+                <span class="map-picker-status" id="map-status" role="status" aria-live="polite">Selected point</span>
+                <span class="map-picker-credit">Map © <a data-external href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a></span>
+              </div>
+              <div class="form-actions map-picker-actions">
+                <button type="button" class="button secondary" id="map-cancel">Cancel</button>
+                <button type="button" class="button primary" id="map-apply">Use this spot</button>
               </div>
             </div>
 
@@ -313,7 +348,7 @@
             </label>
             <p class="pin-note" id="pin-unavailable" hidden>This desktop doesn’t let ordinary app windows stay above others, so the pin option isn’t available here.</p>
 
-            <p class="sheet-source">Weather comes from the official Windy.com embed. Avalanche forecasts come from Avalanche Canada’s public data service. Mountain forecasts are a snapshot: always read the full forecast and check current conditions.</p>
+            <p class="sheet-source">Weather comes from the official Windy.com embed or SpotWx. Avalanche forecasts come from Avalanche Canada’s public data service. Place search uses Photon and map labels use Nominatim; both use OpenStreetMap data. Mountain forecasts are a snapshot: always read the full forecast and check current conditions.</p>
 
             <p class="form-error" id="settings-error" role="alert" hidden></p>
 
@@ -328,6 +363,7 @@
   </div>
 
   <div class="sr-only" id="live-status" aria-live="polite" aria-atomic="true"></div>
+  <script src="vendor/leaflet/leaflet.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

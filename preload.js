@@ -10,6 +10,9 @@ contextBridge.exposeInMainWorld('widget', {
   getCapabilities: () => ipcRenderer.invoke('window:capabilities'),
   togglePin: () => ipcRenderer.invoke('window:toggle-pin'),
   toggleTheme: () => ipcRenderer.invoke('theme:toggle'),
+  setWeatherProvider: (provider) => ipcRenderer.invoke('weather:set-provider', provider),
+  searchPlaces: (query, near) => ipcRenderer.invoke('location:search', { query, near }),
+  reverseGeocode: (latitude, longitude) => ipcRenderer.invoke('location:reverse', { latitude, longitude }),
   setHeight: (height) => ipcRenderer.send('window:set-height', height),
   close: () => ipcRenderer.send('window:close'),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url)

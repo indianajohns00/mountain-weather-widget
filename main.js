@@ -14,7 +14,9 @@ const {
 } = require('electron');
 
 const avalanche = require('./lib/avalanche');
+const geocode = require('./lib/geocode');
 const {
+  isWeatherProvider,
   readConfig,
   writeConfig,
   mergeSettings
@@ -277,10 +279,12 @@ function setWindowHeight(requestedHeight) {
     Math.min(y, maximumBottom - height)
   );
 
-  mainWindow.setContentSize(WINDOW_WIDTH, height);
-  if (adjustedY !== y) {
-    mainWindow.setPosition(x, adjustedY);
-  }
+  mainWindow.setContentBounds({
+    x,
+    y: adjustedY,
+    width: WINDOW_WIDTH,
+    height
+  });
 }
 
 function registerIpcHandlers() {
@@ -332,6 +336,67 @@ function registerIpcHandlers() {
     config = nextConfig;
     setThemeSource(config.theme);
     return { ok: true, theme: config.theme };
+  });
+
+  ipcMain.handle('weather:set-provider', (event, provider) => {
+    if (!isFromThisWindow(event)) {
+      return { ok: false, error: 'This request did not come from the widget.' };
+    }
+    if (!isWeatherProvider(provider)) {
+      return { ok: false, error: 'The forecast source was not valid.' };
+    }
+    if (config.weatherProvider === provider) {
+      return { ok: true, weatherProvider: provider };
+    }
+
+    const nextConfig = {
+      ...config,
+      weatherProvider: provider
+    };
+    try {
+      writeConfig(configPath, nextConfig);
+    } catch (error) {
+      console.warn(`Could not save the forecast source: ${error.message}`);
+      return { ok: false, error: 'The forecast source could not be saved. Check that your settings folder is writable.' };
+    }
+
+    config = nextConfig;
+    return { ok: true, weatherProvider: config.weatherProvider };
+  });
+
+  ipcMain.handle('location:search', async (event, payload) => {
+    if (!isFromThisWindow(event)) {
+      return { ok: false, error: 'This request did not come from the widget.' };
+    }
+    try {
+      const results = await geocode.searchPlaces(payload?.query, payload?.near);
+      return { ok: true, results };
+    } catch (error) {
+      console.warn(`Place search failed: ${error.message}`);
+      return {
+        ok: false,
+        error: 'Place search is unavailable right now. You can still enter coordinates manually.'
+      };
+    }
+  });
+
+  ipcMain.handle('location:reverse', async (event, payload) => {
+    if (!isFromThisWindow(event)) {
+      return { ok: false, error: 'This request did not come from the widget.' };
+    }
+    try {
+      const place = await geocode.reverseGeocode(payload?.latitude, payload?.longitude);
+      return { ok: true, place };
+    } catch (error) {
+      console.warn(`Reverse geocoding failed: ${error.message}`);
+      if (error.code === 'GEOCODE_NOT_FOUND') {
+        return { ok: false, error: 'No place name was found for that point.' };
+      }
+      return {
+        ok: false,
+        error: 'The place name could not be looked up. You can type a label yourself.'
+      };
+    }
   });
 
   ipcMain.handle('window:capabilities', async (event) => {
@@ -471,7 +536,7 @@ function createWindow() {
     transparent: true,
     backgroundColor: '#00000000',
     show: false,
-    resizable: false,
+    resizable: true,
     minimizable: true,
     maximizable: false,
     fullscreenable: false,
@@ -493,6 +558,15 @@ function createWindow() {
   mainWindow = new BrowserWindow(windowOptions);
   mainWindow.setMenuBarVisibility(false);
   mainWindow.setAlwaysOnTop(windowOptions.alwaysOnTop);
+  mainWindow.setMinimumSize(WINDOW_WIDTH, MIN_WINDOW_HEIGHT);
+  mainWindow.setMaximumSize(WINDOW_WIDTH, MAX_WINDOW_HEIGHT);
+  if (process.platform !== 'linux') {
+    // Keep the fixed-width widget from being manually resized; automatic content
+    // sizing uses setContentBounds and does not emit will-resize.
+    mainWindow.on('will-resize', (event) => {
+      event.preventDefault();
+    });
+  }
 
   const widgetSession = mainWindow.webContents.session;
   widgetSession.setPermissionRequestHandler((webContents, permission, callback) => {

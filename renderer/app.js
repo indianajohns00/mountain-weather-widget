@@ -22,6 +22,24 @@
   const AUTO_REFRESH_MS = 30 * 60 * 1000;
   const WEATHER_POPULATE_DELAY_MS = 900;
   const WEATHER_LOAD_TIMEOUT_MS = 9000;
+  const SPOTWX_POPULATE_DELAY_MS = 1500;
+  const SPOTWX_LOAD_TIMEOUT_MS = 15000;
+  const PLACE_SEARCH_DELAY_MS = 500;
+  const MIN_PLACE_QUERY_LENGTH = 2;
+  const MAP_DEFAULT_ZOOM = 10;
+  const PLACE_SEARCH_DEFAULT = 'Type a place name and choose a suggestion to fill the coordinates. You can also type your own label.';
+  const WEATHER_PROVIDER_META = {
+    windy: {
+      label: 'Windy.com',
+      shortLabel: 'Windy',
+      loading: 'Loading Windy forecast…'
+    },
+    spotwx: {
+      label: 'SpotWx',
+      shortLabel: 'SpotWx',
+      loading: 'Loading SpotWx forecast…'
+    }
+  };
   const darkSchemeMedia = window.matchMedia('(prefers-color-scheme: dark)');
 
   const state = {
@@ -40,6 +58,14 @@
     weatherFallbackTimer: null,
     settingsOpen: false,
     settingsSaving: false,
+    providerSaving: false,
+    placeSearchResults: [],
+    placeSearchActiveIndex: -1,
+    placeSearchSeq: 0,
+    placeSearchLoading: false,
+    placeSearchTimer: null,
+    mapOpen: false,
+    mapLookupSeq: 0,
     pinSupported: false,
     resizeFrame: null
   };
@@ -56,7 +82,11 @@
     refreshButton: document.getElementById('refresh-button'),
     settingsButton: document.getElementById('settings-button'),
     closeButton: document.getElementById('close-button'),
-    windyFrame: document.getElementById('windy-frame'),
+    weatherFrame: document.getElementById('weather-frame'),
+    weatherLoadingText: document.getElementById('weather-loading-text'),
+    weatherProviderLink: document.getElementById('weather-provider-link'),
+    weatherMapCredit: document.getElementById('weather-map-credit'),
+    weatherProviderButtons: Array.from(document.querySelectorAll('[data-weather-provider]')),
     weatherWrap: document.getElementById('weather-wrap'),
     avalancheCard: document.getElementById('avalanche-card'),
     avalancheLoading: document.getElementById('avalanche-loading'),
@@ -84,8 +114,17 @@
     settingsForm: document.getElementById('settings-form'),
     themeSelect: document.getElementById('theme-select'),
     placeInput: document.getElementById('place-input'),
+    placeSuggestions: document.getElementById('place-suggestions'),
+    placeSearchStatus: document.getElementById('place-search-status'),
     latitudeInput: document.getElementById('latitude-input'),
     longitudeInput: document.getElementById('longitude-input'),
+    mapPickRow: document.getElementById('map-pick-row'),
+    mapPickButton: document.getElementById('map-pick-button'),
+    mapPicker: document.getElementById('map-picker'),
+    mapCanvas: document.getElementById('map-canvas'),
+    mapStatus: document.getElementById('map-status'),
+    mapCancel: document.getElementById('map-cancel'),
+    mapApply: document.getElementById('map-apply'),
     regionSelect: document.getElementById('region-select'),
     regionHelp: document.getElementById('region-help'),
     pinCheckbox: document.getElementById('pin-checkbox'),
@@ -96,6 +135,11 @@
     settingsSave: document.getElementById('settings-save'),
     liveStatus: document.getElementById('live-status')
   };
+
+  let leafletMap = null;
+  let leafletMarker = null;
+  let mapSelection = null;
+  let mapLookupInFlight = false;
 
   init();
 
@@ -136,6 +180,9 @@
   function bindEvents() {
     els.pinButton.addEventListener('click', togglePin);
     els.themeButton.addEventListener('click', toggleTheme);
+    els.weatherProviderButtons.forEach((button) => {
+      button.addEventListener('click', () => setWeatherProvider(button.dataset.weatherProvider));
+    });
     els.refreshButton.addEventListener('click', manualRefresh);
     els.settingsButton.addEventListener('click', openSettings);
     els.closeButton.addEventListener('click', () => api.close());
@@ -146,6 +193,13 @@
     els.settingsCancel.addEventListener('click', closeSettings);
     els.settingsForm.addEventListener('submit', saveSettings);
     els.settingsForm.addEventListener('input', hideSettingsError);
+    els.placeInput.addEventListener('input', handlePlaceInput);
+    els.placeInput.addEventListener('keydown', handlePlaceKeydown);
+    els.placeInput.addEventListener('blur', handlePlaceBlur);
+    els.placeSuggestions.addEventListener('pointerdown', handlePlaceSuggestionPointerDown);
+    els.mapPickButton.addEventListener('click', openMapPicker);
+    els.mapCancel.addEventListener('click', () => closeMapPicker());
+    els.mapApply.addEventListener('click', useMapSpot);
     darkSchemeMedia.addEventListener('change', updateThemeButton);
     document.addEventListener('click', handleExternalClick);
     document.addEventListener('keydown', handleKeydown);
@@ -178,6 +232,14 @@
     return Number(Number(value).toFixed(5)).toString();
   }
 
+  function getWeatherProvider() {
+    return state.config?.weatherProvider === 'spotwx' ? 'spotwx' : 'windy';
+  }
+
+  function getWeatherProviderMeta(provider = getWeatherProvider()) {
+    return WEATHER_PROVIDER_META[provider] || WEATHER_PROVIDER_META.windy;
+  }
+
   function buildWindyMapUrl() {
     const latitude = formatCoordinate(state.config.latitude);
     const longitude = formatCoordinate(state.config.longitude);
@@ -206,6 +268,422 @@
     return `https://embed.windy.com/embed2.html?${params.toString()}`;
   }
 
+  function buildSpotWxUrl({ refresh = false } = {}) {
+    const latitude = Number(state.config.latitude);
+    const longitude = Number(state.config.longitude);
+    // HRDPS Continental gives a higher-resolution North American forecast;
+    // GDPS covers the rest of the world.
+    const model = latitude >= 15 && latitude <= 75 && longitude >= -170 && longitude <= -40
+      ? 'hrdps_continental'
+      : 'gdps_15km';
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const params = new URLSearchParams({
+      model,
+      lat: String(latitude),
+      lon: String(longitude),
+      tz: timezone
+    });
+    if (refresh) params.set('refresh', String(Date.now()));
+    return `https://spotwx.com/products/grib_index.php?${params.toString()}`;
+  }
+
+  function buildWeatherEmbedUrl(provider = getWeatherProvider()) {
+    return provider === 'spotwx'
+      ? buildSpotWxUrl({ refresh: true })
+      : buildWindyEmbedUrl();
+  }
+
+  function updateWeatherProviderUi() {
+    if (!state.config) return;
+    const provider = getWeatherProvider();
+    const meta = getWeatherProviderMeta(provider);
+    els.weatherProviderButtons.forEach((button) => {
+      const active = button.dataset.weatherProvider === provider;
+      button.setAttribute('aria-pressed', String(active));
+      button.disabled = state.providerSaving;
+    });
+
+    const providerUrl = provider === 'spotwx' ? buildSpotWxUrl() : buildWindyMapUrl();
+    els.weatherProviderLink.textContent = meta.label;
+    els.weatherProviderLink.href = providerUrl;
+    els.weatherProviderLink.setAttribute('aria-label', `Open the ${meta.label} forecast for ${state.config.placeName}`);
+    els.weatherMapCredit.hidden = provider !== 'windy';
+    els.weatherFrame.title = `${meta.shortLabel} weather forecast for ${state.config.placeName}`;
+    els.weatherLoadingText.textContent = meta.loading;
+    els.weatherWrap.classList.toggle('is-spotwx', provider === 'spotwx');
+  }
+
+  function setPlaceSearchStatus(message, isError = false) {
+    els.placeSearchStatus.textContent = message;
+    els.placeSearchStatus.classList.toggle('is-error', Boolean(isError));
+  }
+
+  function hidePlaceSuggestions() {
+    els.placeSuggestions.hidden = true;
+    els.placeSuggestions.replaceChildren();
+    els.placeInput.setAttribute('aria-expanded', 'false');
+    els.placeInput.removeAttribute('aria-activedescendant');
+    state.placeSearchResults = [];
+    state.placeSearchActiveIndex = -1;
+  }
+
+  function resetPlaceSearch() {
+    if (state.placeSearchTimer) {
+      clearTimeout(state.placeSearchTimer);
+      state.placeSearchTimer = null;
+    }
+    state.placeSearchSeq += 1;
+    state.placeSearchLoading = false;
+    hidePlaceSuggestions();
+    setPlaceSearchStatus(PLACE_SEARCH_DEFAULT);
+  }
+
+  function updatePlaceSearchActiveOption() {
+    const options = [...els.placeSuggestions.querySelectorAll('[role="option"]')];
+    options.forEach((option, index) => {
+      option.setAttribute('aria-selected', String(index === state.placeSearchActiveIndex));
+    });
+    const active = state.placeSearchActiveIndex;
+    if (active >= 0 && options[active]) {
+      els.placeInput.setAttribute('aria-activedescendant', options[active].id);
+      options[active].scrollIntoView({ block: 'nearest' });
+    } else {
+      els.placeInput.removeAttribute('aria-activedescendant');
+    }
+  }
+
+  function renderPlaceSuggestions() {
+    const fragment = document.createDocumentFragment();
+    state.placeSearchResults.forEach((place, index) => {
+      const option = document.createElement('div');
+      option.className = 'place-suggestion';
+      option.id = `place-option-${index}`;
+      option.dataset.placeIndex = String(index);
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', String(index === state.placeSearchActiveIndex));
+      option.setAttribute('aria-label', place.label);
+      option.tabIndex = -1;
+
+      const name = document.createElement('span');
+      name.className = 'place-suggestion-name';
+      name.textContent = place.name;
+      option.append(name);
+
+      if (place.detail) {
+        const detail = document.createElement('span');
+        detail.className = 'place-suggestion-detail';
+        detail.textContent = place.detail;
+        option.append(detail);
+      }
+
+      fragment.append(option);
+    });
+    els.placeSuggestions.replaceChildren(fragment);
+    els.placeSuggestions.hidden = false;
+    els.placeInput.setAttribute('aria-expanded', 'true');
+    updatePlaceSearchActiveOption();
+  }
+
+  function handlePlaceInput() {
+    if (state.placeSearchTimer) {
+      clearTimeout(state.placeSearchTimer);
+      state.placeSearchTimer = null;
+    }
+    const seq = ++state.placeSearchSeq;
+    state.placeSearchLoading = false;
+    hidePlaceSuggestions();
+
+    const query = els.placeInput.value.trim();
+    if (query.length < MIN_PLACE_QUERY_LENGTH) {
+      setPlaceSearchStatus(PLACE_SEARCH_DEFAULT);
+      return;
+    }
+
+    setPlaceSearchStatus('Searching places…');
+    state.placeSearchLoading = true;
+    state.placeSearchTimer = setTimeout(async () => {
+      state.placeSearchTimer = null;
+      const latitude = els.latitudeInput.valueAsNumber;
+      const longitude = els.longitudeInput.valueAsNumber;
+      const near = Number.isFinite(latitude) && Number.isFinite(longitude)
+        ? { latitude, longitude }
+        : null;
+
+      let result;
+      try {
+        result = await api.searchPlaces(query, near);
+      } catch {
+        result = null;
+      }
+      if (seq !== state.placeSearchSeq || !state.settingsOpen) return;
+
+      if (!result || !result.ok) {
+        state.placeSearchLoading = false;
+        setPlaceSearchStatus(
+          result?.error || 'Place search is unavailable. You can still enter coordinates manually.',
+          true
+        );
+        return;
+      }
+
+      const results = Array.isArray(result.results) ? result.results : [];
+      if (results.length === 0) {
+        state.placeSearchLoading = false;
+        setPlaceSearchStatus('No matching places found. You can still type your own label and coordinates.');
+        return;
+      }
+      state.placeSearchLoading = false;
+      if (document.activeElement !== els.placeInput) return;
+
+      state.placeSearchResults = results;
+      state.placeSearchActiveIndex = 0;
+      renderPlaceSuggestions();
+      setPlaceSearchStatus('Select a place to fill the coordinates.');
+    }, PLACE_SEARCH_DELAY_MS);
+  }
+
+  function handlePlaceKeydown(event) {
+    if (els.placeSuggestions.hidden || state.placeSearchResults.length === 0) {
+      if (event.key === 'Enter' && state.placeSearchLoading) {
+        event.preventDefault();
+      }
+      return;
+    }
+    const count = state.placeSearchResults.length;
+
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      event.stopPropagation();
+      const direction = event.key === 'ArrowDown' ? 1 : -1;
+      const current = state.placeSearchActiveIndex;
+      const next = current < 0
+        ? (direction > 0 ? 0 : count - 1)
+        : (current + direction + count) % count;
+      state.placeSearchActiveIndex = next;
+      updatePlaceSearchActiveOption();
+      return;
+    }
+
+    if (event.key === 'Enter') {
+      if (state.placeSearchActiveIndex < 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      selectPlace(state.placeSearchActiveIndex);
+      return;
+    }
+
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      hidePlaceSuggestions();
+      setPlaceSearchStatus(PLACE_SEARCH_DEFAULT);
+      return;
+    }
+
+    if (event.key === 'Tab') {
+      hidePlaceSuggestions();
+    }
+  }
+
+  function handlePlaceBlur() {
+    window.setTimeout(() => {
+      if (document.activeElement === els.placeInput) return;
+      if (state.placeSearchTimer) {
+        clearTimeout(state.placeSearchTimer);
+        state.placeSearchTimer = null;
+      }
+      state.placeSearchSeq += 1;
+      state.placeSearchLoading = false;
+      hidePlaceSuggestions();
+      setPlaceSearchStatus(PLACE_SEARCH_DEFAULT);
+    }, 120);
+  }
+
+  function handlePlaceSuggestionPointerDown(event) {
+    const option = event.target.closest('[data-place-index]');
+    if (!option) return;
+    event.preventDefault();
+    const index = Number(option.dataset.placeIndex);
+    if (!Number.isInteger(index)) return;
+    selectPlace(index);
+  }
+
+  function selectPlace(index) {
+    const place = state.placeSearchResults[index];
+    if (!place) return;
+    els.placeInput.value = place.label;
+    els.latitudeInput.value = formatCoordinate(place.latitude);
+    els.longitudeInput.value = formatCoordinate(place.longitude);
+    hidePlaceSuggestions();
+    hideSettingsError();
+    setPlaceSearchStatus('Coordinates filled from the selected place.');
+    if (state.mapOpen) closeMapPicker({ restoreFocus: false });
+    els.placeInput.focus();
+    announce(`Selected ${place.label}.`);
+  }
+
+  function normalizeLongitude(value) {
+    const longitude = Number(value);
+    if (!Number.isFinite(longitude)) return null;
+    return ((longitude + 180) % 360 + 360) % 360 - 180;
+  }
+
+  function fallbackMapLabel(latitude, longitude) {
+    return `Map location, ${formatCoordinate(latitude)}, ${formatCoordinate(longitude)}`;
+  }
+
+  function initializeMap() {
+    if (leafletMap) return true;
+    if (!window.L || typeof window.L.map !== 'function') return false;
+
+    const L = window.L;
+    L.Icon.Default.imagePath = 'vendor/leaflet/images/';
+    leafletMap = L.map(els.mapCanvas, {
+      attributionControl: false,
+      minZoom: 2,
+      maxZoom: 18,
+      worldCopyJump: true
+    });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19
+    }).addTo(leafletMap);
+    leafletMap.on('click', (event) => {
+      if (!state.mapOpen || mapLookupInFlight) return;
+      setMapSelection(event.latlng.lat, event.latlng.lng);
+    });
+    return true;
+  }
+
+  function setMapSelection(rawLatitude, rawLongitude) {
+    const latitude = Number(rawLatitude);
+    const longitude = normalizeLongitude(rawLongitude);
+    if (!Number.isFinite(latitude) || longitude === null) return;
+    const roundedLatitude = Number(latitude.toFixed(5));
+    mapSelection = {
+      latitude: roundedLatitude,
+      longitude: Number(longitude.toFixed(5))
+    };
+    if (!leafletMap) return;
+
+    const point = [mapSelection.latitude, mapSelection.longitude];
+    if (!leafletMarker) {
+      leafletMarker = window.L.marker(point, { interactive: false }).addTo(leafletMap);
+    } else {
+      leafletMarker.setLatLng(point);
+    }
+    els.mapStatus.textContent = `Selected ${formatCoordinate(mapSelection.latitude)}, ${formatCoordinate(mapSelection.longitude)}`;
+  }
+
+  function openMapPicker() {
+    if (!state.settingsOpen || state.mapOpen) return;
+    resetPlaceSearch();
+
+    const inputLatitude = els.latitudeInput.valueAsNumber;
+    const inputLongitude = els.longitudeInput.valueAsNumber;
+    const configuredLatitude = Number(state.config?.latitude);
+    const configuredLongitude = Number(state.config?.longitude);
+    const hasInput = Number.isFinite(inputLatitude)
+      && Number.isFinite(inputLongitude)
+      && inputLatitude >= -90
+      && inputLatitude <= 90
+      && inputLongitude >= -180
+      && inputLongitude <= 180;
+    const hasConfigured = Number.isFinite(configuredLatitude)
+      && Number.isFinite(configuredLongitude)
+      && configuredLatitude >= -90
+      && configuredLatitude <= 90
+      && configuredLongitude >= -180
+      && configuredLongitude <= 180;
+    if (!hasInput && !hasConfigured) {
+      setPlaceSearchStatus('Enter valid coordinates or choose a place before using the map.', true);
+      return;
+    }
+
+    const startLatitude = Math.max(-85, Math.min(85, hasInput ? inputLatitude : configuredLatitude));
+    const startLongitude = hasInput ? inputLongitude : configuredLongitude;
+    state.mapOpen = true;
+    state.mapLookupSeq += 1;
+    mapLookupInFlight = false;
+    els.mapPickRow.hidden = true;
+    els.mapPicker.hidden = false;
+    els.mapPickButton.setAttribute('aria-expanded', 'true');
+    els.mapApply.disabled = false;
+    els.mapCancel.disabled = false;
+
+    if (!initializeMap()) {
+      state.mapOpen = false;
+      els.mapPicker.hidden = true;
+      els.mapPickRow.hidden = false;
+      els.mapPickButton.setAttribute('aria-expanded', 'false');
+      setPlaceSearchStatus('The map could not be loaded. Enter coordinates manually.', true);
+      return;
+    }
+
+    leafletMap.setView([startLatitude, startLongitude], MAP_DEFAULT_ZOOM, { animate: false });
+    setMapSelection(startLatitude, startLongitude);
+    requestAnimationFrame(() => {
+      if (!leafletMap) return;
+      leafletMap.invalidateSize();
+      els.mapCanvas.focus();
+      els.mapPicker.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  function closeMapPicker({ restoreFocus = true } = {}) {
+    state.mapLookupSeq += 1;
+    state.mapOpen = false;
+    mapLookupInFlight = false;
+    mapSelection = null;
+    els.mapPicker.hidden = true;
+    els.mapPickRow.hidden = false;
+    els.mapPickButton.setAttribute('aria-expanded', 'false');
+    els.mapApply.disabled = false;
+    els.mapCancel.disabled = false;
+    els.mapStatus.textContent = 'Selected point';
+    hideSettingsError();
+    if (restoreFocus) els.mapPickButton.focus({ preventScroll: true });
+  }
+
+  async function useMapSpot() {
+    if (!state.mapOpen || !mapSelection || mapLookupInFlight) return;
+    const selection = { ...mapSelection };
+    const seq = ++state.mapLookupSeq;
+    mapLookupInFlight = true;
+    els.mapApply.disabled = true;
+    els.mapCancel.disabled = true;
+    els.mapStatus.textContent = 'Looking up the place name…';
+
+    let label = fallbackMapLabel(selection.latitude, selection.longitude);
+    let lookupError = null;
+    try {
+      const result = await api.reverseGeocode(selection.latitude, selection.longitude);
+      if (seq !== state.mapLookupSeq || !state.mapOpen) return;
+      if (result?.ok && result.place?.label) {
+        label = result.place.label;
+      } else {
+        lookupError = result?.error || 'The place name could not be looked up.';
+      }
+    } catch {
+      if (seq !== state.mapLookupSeq || !state.mapOpen) return;
+      lookupError = 'The place name could not be looked up.';
+    }
+
+    if (seq !== state.mapLookupSeq || !state.mapOpen) return;
+    mapLookupInFlight = false;
+    els.latitudeInput.value = formatCoordinate(selection.latitude);
+    els.longitudeInput.value = formatCoordinate(selection.longitude);
+    els.placeInput.value = label;
+    setPlaceSearchStatus(
+      lookupError
+        ? `Coordinates filled from the map. ${lookupError} You can edit the label if needed.`
+        : 'Coordinates filled from the map.',
+      Boolean(lookupError)
+    );
+    closeMapPicker({ restoreFocus: false });
+    els.placeInput.focus();
+    announce(`Map location set to ${label}.`);
+  }
+
   function applyConfigToUi() {
     if (!state.config) return;
     const { primary, secondary } = splitPlaceName(state.config.placeName);
@@ -214,13 +692,7 @@
     els.placeSecondary.textContent = secondary;
     els.placeSecondary.hidden = !secondary;
 
-    const mapUrl = buildWindyMapUrl();
-    document.querySelectorAll('[data-windy-link]').forEach((link) => {
-      link.href = mapUrl;
-      link.setAttribute('aria-label', `Open the forecast for ${state.config.placeName} on Windy.com`);
-    });
-
-    els.windyFrame.title = `Windy weather forecast for ${state.config.placeName}`;
+    updateWeatherProviderUi();
     document.title = 'Mountain Weather Widget';
     updateThemeButton();
   }
@@ -297,6 +769,33 @@
     }
   }
 
+  async function setWeatherProvider(provider) {
+    if (!state.config || state.providerSaving) return;
+    if (!WEATHER_PROVIDER_META[provider] || provider === getWeatherProvider()) return;
+
+    state.providerSaving = true;
+    els.weatherProviderButtons.forEach((button) => {
+      button.disabled = true;
+    });
+    try {
+      const result = await api.setWeatherProvider(provider);
+      if (!result || !result.ok) {
+        announce(result?.error || 'Could not change the forecast source.');
+        return;
+      }
+      state.config.weatherProvider = result.weatherProvider;
+      updateWeatherProviderUi();
+      loadWeather();
+      const meta = getWeatherProviderMeta(result.weatherProvider);
+      announce(`Forecast source set to ${meta.shortLabel}.`);
+    } catch {
+      announce('Could not change the forecast source.');
+    } finally {
+      state.providerSaving = false;
+      updateWeatherProviderUi();
+    }
+  }
+
   function updateRefreshButton() {
     const busy = state.avalancheLoading || state.weatherLoading;
     els.refreshButton.disabled = busy || state.settingsSaving;
@@ -315,12 +814,24 @@
 
   function loadWeather() {
     if (!state.config) return;
+    const provider = getWeatherProvider();
+    const meta = getWeatherProviderMeta(provider);
+    const populateDelay = provider === 'spotwx'
+      ? SPOTWX_POPULATE_DELAY_MS
+      : WEATHER_POPULATE_DELAY_MS;
+    const loadTimeout = provider === 'spotwx'
+      ? SPOTWX_LOAD_TIMEOUT_MS
+      : WEATHER_LOAD_TIMEOUT_MS;
     const token = ++state.weatherSeq;
     if (state.weatherFallbackTimer) {
       clearTimeout(state.weatherFallbackTimer);
       state.weatherFallbackTimer = null;
     }
 
+    els.weatherWrap.classList.toggle('is-spotwx', provider === 'spotwx');
+    els.weatherFrame.setAttribute('scrolling', provider === 'spotwx' ? 'yes' : 'no');
+    els.weatherFrame.title = `${meta.shortLabel} weather forecast for ${state.config.placeName}`;
+    els.weatherLoadingText.textContent = meta.loading;
     els.weatherWrap.classList.add('is-loading');
     state.weatherLoading = true;
     updateRefreshButton();
@@ -333,18 +844,18 @@
         clearTimeout(state.weatherFallbackTimer);
         state.weatherFallbackTimer = null;
       }
-      // Windy fills its table asynchronously after the frame itself has loaded.
+      // The forecast page fills asynchronously after the frame itself has loaded.
       window.setTimeout(() => {
         if (token !== state.weatherSeq) return;
         els.weatherWrap.classList.remove('is-loading');
         state.weatherLoading = false;
         updateRefreshButton();
-      }, WEATHER_POPULATE_DELAY_MS);
+      }, populateDelay);
     };
 
-    els.windyFrame.onload = finish;
-    state.weatherFallbackTimer = setTimeout(finish, WEATHER_LOAD_TIMEOUT_MS);
-    els.windyFrame.src = buildWindyEmbedUrl();
+    els.weatherFrame.onload = finish;
+    state.weatherFallbackTimer = setTimeout(finish, loadTimeout);
+    els.weatherFrame.src = buildWeatherEmbedUrl(provider);
   }
 
   async function loadAvalanche({ reset = false } = {}) {
@@ -456,6 +967,8 @@
     if (!state.config || state.settingsOpen) return;
     state.settingsOpen = true;
     state.settingsSaving = false;
+    resetPlaceSearch();
+    closeMapPicker({ restoreFocus: false });
 
     els.placeInput.value = state.config.placeName;
     els.latitudeInput.value = state.config.latitude;
@@ -485,6 +998,8 @@
   function closeSettings() {
     if (!state.settingsOpen) return;
     if (state.settingsSaving) return;
+    resetPlaceSearch();
+    closeMapPicker({ restoreFocus: false });
     state.settingsOpen = false;
     els.settingsBackdrop.hidden = true;
     els.panel.classList.remove('settings-open');
@@ -517,6 +1032,11 @@
   async function saveSettings(event) {
     event.preventDefault();
     if (!state.config || state.settingsSaving) return;
+    if (state.mapOpen) {
+      showSettingsError('Apply the map point with “Use this spot”, or cancel the map first.');
+      els.mapApply.focus();
+      return;
+    }
     hideSettingsError();
 
     const placeName = els.placeInput.value.trim();
@@ -586,6 +1106,10 @@
     if (!state.settingsOpen) return;
     if (event.key === 'Escape') {
       event.preventDefault();
+      if (state.mapOpen) {
+        closeMapPicker();
+        return;
+      }
       if (!state.settingsSaving) closeSettings();
       return;
     }

@@ -246,8 +246,10 @@ a {
 
 .icon-button:focus-visible,
 .text-link:focus-visible,
+.provider-button:focus-visible,
 .day-tab:focus-visible,
 .button:focus-visible,
+.map-picker-canvas:focus-visible,
 .sheet-close:focus-visible,
 .spaw-banner:focus-visible,
 .weather-foot a:focus-visible {
@@ -283,6 +285,48 @@ a {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 7px;
+}
+
+.provider-switch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.provider-button {
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.provider-button:hover {
+  color: var(--ink);
+}
+
+.provider-button[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(11, 35, 55, 0.12);
+}
+
+.provider-button:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 .eyebrow {
@@ -349,6 +393,20 @@ a {
   height: 190px;
   border: 0;
   background: #ffffff;
+}
+
+.weather-frame-wrap.is-spotwx,
+.weather-frame-wrap.is-spotwx .weather-frame {
+  height: 430px;
+}
+
+.weather-frame-wrap.is-spotwx .weather-frame {
+  /* SpotWx's graphs have a 400px minimum width. Render a little wider, then
+     scale down so the graph fits without a horizontal scrollbar. */
+  width: 430px;
+  height: 469px;
+  transform: scale(0.9163);
+  transform-origin: top left;
 }
 
 .weather-loading {
@@ -1061,6 +1119,172 @@ a {
   line-height: 1.4;
 }
 
+.place-search {
+  position: relative;
+}
+
+.place-search-field {
+  position: relative;
+}
+
+.place-search-icon {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 10px;
+  width: 14px;
+  height: 14px;
+  color: var(--faint);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.place-search .place-search-field input {
+  padding-left: 31px;
+}
+
+.place-search-status {
+  min-height: 14px;
+}
+
+.place-search-status.is-error {
+  color: #9a252b;
+}
+
+.place-suggestions {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  max-height: 220px;
+  padding: 3px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: 0 12px 26px -14px rgba(3, 19, 32, 0.5);
+}
+
+.place-suggestion {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 1px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.place-suggestion:hover,
+.place-suggestion[aria-selected="true"] {
+  background: color-mix(in srgb, var(--sky) 13%, transparent);
+}
+
+.place-suggestion-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.place-suggestion-detail {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.25;
+}
+
+.map-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 11px;
+}
+
+.map-pick-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.map-pick-button .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.map-pick-help {
+  margin: 0;
+}
+
+.map-picker {
+  margin: 0 0 11px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+}
+
+.map-picker-title {
+  margin: 0 0 2px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.25;
+}
+
+.map-picker-hint {
+  margin: 0 0 7px;
+}
+
+.map-picker-canvas {
+  width: 100%;
+  height: 280px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #dfe8ef;
+  font-family: var(--font-sans);
+}
+
+.map-picker-canvas .leaflet-control-container {
+  font-family: var(--font-sans);
+}
+
+.map-picker-meta {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.map-picker-status {
+  min-height: 14px;
+  overflow-wrap: anywhere;
+}
+
+.map-picker-credit {
+  flex: none;
+  font-size: 9.5px;
+}
+
+.map-picker-credit a {
+  color: var(--sky-deep);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.map-picker-actions {
+  margin-top: 9px;
+}
+
 .checkbox-row {
   display: flex;
   align-items: center;
@@ -1167,6 +1391,20 @@ a {
 
   .eyebrow {
     color: #8fa6ba;
+  }
+
+  .provider-button[aria-pressed="true"] {
+    background: #18384f;
+    color: #f2f9ff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  }
+
+  .place-suggestions {
+    box-shadow: 0 14px 32px -12px rgba(0, 0, 0, 0.8);
+  }
+
+  .place-search-status.is-error {
+    color: #ff9c9c;
   }
 
   .text-link:hover {

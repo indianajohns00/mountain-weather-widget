@@ -22,6 +22,7 @@ test('defaultConfig starts in Golden, British Columbia with no fixed region', ()
   assert.equal(config.avalancheAreaId, null);
   assert.equal(config.alwaysOnTop, true);
   assert.equal(config.theme, 'system');
+  assert.equal(config.weatherProvider, 'windy');
   assert.equal(config.version, 2);
 });
 
@@ -33,6 +34,7 @@ test('sanitizeConfig fills defaults and rejects unsafe values', () => {
     avalancheAreaId: 'a-region-id',
     alwaysOnTop: 'yes',
     theme: 'dark',
+    weatherProvider: 'spotwx',
     windowPosition: { x: 730.4, y: 129.7 }
   });
 
@@ -42,6 +44,7 @@ test('sanitizeConfig fills defaults and rejects unsafe values', () => {
   assert.equal(config.avalancheAreaId, 'a-region-id');
   assert.equal(config.alwaysOnTop, true);
   assert.equal(config.theme, 'dark');
+  assert.equal(config.weatherProvider, 'spotwx');
   assert.deepEqual(config.windowPosition, { x: 730, y: 130 });
 });
 
@@ -60,10 +63,15 @@ test('sanitizeConfig migrates version 1 light defaults to following the system',
   assert.equal(sanitizeConfig({ version: 2, theme: 'light' }).theme, 'light');
 });
 
+test('sanitizeConfig falls back to Windy for an unknown weather provider', () => {
+  assert.equal(sanitizeConfig({ weatherProvider: 'nope' }).weatherProvider, 'windy');
+});
+
 test('mergeSettings accepts valid changes and preserves window position', () => {
   const current = {
     ...defaultConfig(),
     theme: 'dark',
+    weatherProvider: 'spotwx',
     windowPosition: { x: 100, y: 200 }
   };
   const result = mergeSettings(current, {
@@ -82,6 +90,7 @@ test('mergeSettings accepts valid changes and preserves window position', () => 
   assert.equal(result.config.avalancheAreaId, 'abcdef123456');
   assert.equal(result.config.alwaysOnTop, false);
   assert.equal(result.config.theme, 'system');
+  assert.equal(result.config.weatherProvider, 'spotwx');
   assert.deepEqual(result.config.windowPosition, { x: 100, y: 200 });
 });
 

@@ -39,7 +39,7 @@ write_desktop_file() {
 Type=Application
 Version=1.0
 Name=Mountain Weather Widget
-Comment=Local mountain weather from Windy and avalanche conditions from Avalanche Canada
+Comment=Local mountain weather from Windy or SpotWx and avalanche conditions from Avalanche Canada
 Exec="$ELECTRON_BIN" "$APP_DIR" --ozone-platform=x11
 Icon=$ICON_PATH
 Terminal=false
