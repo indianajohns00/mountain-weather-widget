@@ -50,7 +50,17 @@ jobs:
         run: npm test
 
       - name: Build the installer
-        run: ${{ matrix.command }}
+        shell: bash
+        run: |
+          # An unset repository secret still arrives as a defined empty variable.
+          # electron-builder treats an empty CSC_LINK as a certificate file path,
+          # so remove empty signing values before building an unsigned installer.
+          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!name:-}" ]; then
+              unset "$name"
+            fi
+          done
+          ${{ matrix.command }}
         env:
           CSC_LINK: ${{ matrix.platform == 'Windows' && secrets.WINDOWS_CSC_LINK || matrix.platform == 'macOS' && secrets.MACOS_CSC_LINK || '' }}
           CSC_KEY_PASSWORD: ${{ matrix.platform == 'Windows' && secrets.WINDOWS_CSC_KEY_PASSWORD || matrix.platform == 'macOS' && secrets.MACOS_CSC_KEY_PASSWORD || '' }}
