@@ -52,6 +52,9 @@
       <path d="M7 17 17 7"/>
       <path d="M7 7h10v10"/>
     </symbol>
+    <symbol id="icon-chevron" viewBox="0 0 24 24">
+      <path d="m6 9 6 6 6-6"/>
+    </symbol>
     <symbol id="icon-warning" viewBox="0 0 24 24">
       <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/>
       <path d="M12 9v4"/>
@@ -133,6 +136,28 @@
       </header>
 
       <main class="content" id="content">
+        <div class="view-switch" id="view-switch" role="tablist" aria-label="Widget views">
+          <button
+            class="view-tab"
+            id="conditions-tab"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="conditions-view"
+            tabindex="0"
+          >Conditions</button>
+          <button
+            class="view-tab"
+            id="packing-tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="packing-view"
+            tabindex="-1"
+          >Packing Checklist</button>
+        </div>
+
+        <div class="view-panel" id="conditions-view" role="tabpanel" aria-labelledby="conditions-tab">
         <section class="card weather-card" aria-labelledby="weather-heading">
           <div class="card-heading">
             <div>
@@ -248,6 +273,22 @@
             <div class="inline-warning" id="avalanche-warning" role="status" hidden></div>
           </div>
         </section>
+        </div>
+
+        <div class="view-panel" id="packing-view" role="tabpanel" aria-labelledby="packing-tab" hidden>
+          <section class="card packing-card" aria-labelledby="packing-heading">
+            <div class="card-heading packing-heading">
+              <div>
+                <p class="eyebrow" id="packing-activity-label">Ski tourer</p>
+                <h2 id="packing-heading">Packing Checklist</h2>
+              </div>
+              <button class="button secondary packing-clear" id="packing-clear" type="button">Clear all</button>
+            </div>
+            <p class="packing-intro" id="packing-intro"></p>
+            <div class="packing-content" id="packing-content"></div>
+            <p class="packing-note" id="packing-note"></p>
+          </section>
+        </div>
       </main>
 
       <div class="sheet-backdrop" id="settings-backdrop" hidden>
@@ -265,7 +306,7 @@
               <svg class="icon" aria-hidden="true"><use href="#icon-x"></use></svg>
             </button>
           </div>
-          <p class="sheet-intro">Choose how the widget looks and what place it shows. The weather location and the avalanche forecast region are separate settings.</p>
+          <p class="sheet-intro">Choose how the widget looks, what activity you are planning for, and what place it shows. The weather location and the avalanche forecast region are separate settings.</p>
 
           <form id="settings-form" novalidate>
             <div class="field">
@@ -276,6 +317,15 @@
                 <option value="dark">Dark</option>
               </select>
               <p class="field-help">Follow system changes with your desktop’s light or dark setting. The header button sets Light or Dark directly.</p>
+            </div>
+
+            <div class="field">
+              <label for="activity-select">Activity</label>
+              <select id="activity-select" name="activity">
+                <option value="ski">Ski tourer</option>
+                <option value="sled">Sledder</option>
+              </select>
+              <p class="field-help">Changes the Packing Checklist and its saved checkmarks. Weather, avalanche data, and location stay the same.</p>
             </div>
 
             <div class="field">
@@ -348,7 +398,7 @@
             </label>
             <p class="pin-note" id="pin-unavailable" hidden>This desktop doesn’t let ordinary app windows stay above others, so the pin option isn’t available here.</p>
 
-            <p class="sheet-source">Weather comes from the official Windy.com embed or SpotWx. Avalanche forecasts come from Avalanche Canada’s public data service. Place search uses Photon and map labels use Nominatim; both use OpenStreetMap data. Mountain forecasts are a snapshot: always read the full forecast and check current conditions.</p>
+            <p class="sheet-source">Weather comes from the official Windy.com embed or SpotWx. Avalanche forecasts come from Avalanche Canada’s public data service. Place search uses Photon and map labels use Nominatim; both use OpenStreetMap data. Packing checklist items are a starting point, not a guarantee. Mountain forecasts are a snapshot: always read the full forecast and check current conditions.</p>
 
             <p class="form-error" id="settings-error" role="alert" hidden></p>
 
@@ -362,8 +412,10 @@
     </div>
   </div>
 
+  <div class="pack-tooltip" id="pack-tooltip" role="tooltip" hidden></div>
   <div class="sr-only" id="live-status" aria-live="polite" aria-atomic="true"></div>
   <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="packing-data.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

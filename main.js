@@ -16,6 +16,8 @@ const {
 const avalanche = require('./lib/avalanche');
 const geocode = require('./lib/geocode');
 const {
+  cleanCheckedItems,
+  isActivity,
   isWeatherProvider,
   readConfig,
   writeConfig,
@@ -362,6 +364,41 @@ function registerIpcHandlers() {
 
     config = nextConfig;
     return { ok: true, weatherProvider: config.weatherProvider };
+  });
+
+  ipcMain.handle('checklist:save', (event, payload) => {
+    if (!isFromThisWindow(event)) {
+      return { ok: false, error: 'This request did not come from the widget.' };
+    }
+    const activity = payload?.activity;
+    if (!isActivity(activity)) {
+      return { ok: false, error: 'The checklist activity was not valid.' };
+    }
+    if (!Array.isArray(payload?.checked)) {
+      return { ok: false, error: 'The checklist state was not valid.' };
+    }
+
+    const checked = cleanCheckedItems(payload.checked);
+    const nextChecklist = {
+      ...config.checklist,
+      [activity]: checked
+    };
+    const nextConfig = {
+      ...config,
+      checklist: nextChecklist
+    };
+    try {
+      writeConfig(configPath, nextConfig);
+    } catch (error) {
+      console.warn(`Could not save the packing checklist: ${error.message}`);
+      return {
+        ok: false,
+        error: 'The checklist could not be saved. Check that your settings folder is writable.'
+      };
+    }
+
+    config = nextConfig;
+    return { ok: true, checklist: config.checklist };
   });
 
   ipcMain.handle('location:search', async (event, payload) => {

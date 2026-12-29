@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const {
+  cleanCheckedItems,
   defaultConfig,
   sanitizeConfig,
   mergeSettings,
@@ -23,6 +24,8 @@ test('defaultConfig starts in Golden, British Columbia with no fixed region', ()
   assert.equal(config.alwaysOnTop, true);
   assert.equal(config.theme, 'system');
   assert.equal(config.weatherProvider, 'windy');
+  assert.equal(config.activity, 'ski');
+  assert.deepEqual(config.checklist, { ski: [], sled: [] });
   assert.equal(config.version, 2);
 });
 
@@ -35,6 +38,11 @@ test('sanitizeConfig fills defaults and rejects unsafe values', () => {
     alwaysOnTop: 'yes',
     theme: 'dark',
     weatherProvider: 'spotwx',
+    activity: 'sled',
+    checklist: {
+      ski: ['transceiver', 'transceiver', 'Bad ID', 42],
+      sled: ['tether', 'crevasse-kit-sled']
+    },
     windowPosition: { x: 730.4, y: 129.7 }
   });
 
@@ -45,6 +53,9 @@ test('sanitizeConfig fills defaults and rejects unsafe values', () => {
   assert.equal(config.alwaysOnTop, true);
   assert.equal(config.theme, 'dark');
   assert.equal(config.weatherProvider, 'spotwx');
+  assert.equal(config.activity, 'sled');
+  assert.deepEqual(config.checklist.ski, ['transceiver']);
+  assert.deepEqual(config.checklist.sled, ['tether', 'crevasse-kit-sled']);
   assert.deepEqual(config.windowPosition, { x: 730, y: 130 });
 });
 
@@ -67,11 +78,34 @@ test('sanitizeConfig falls back to Windy for an unknown weather provider', () =>
   assert.equal(sanitizeConfig({ weatherProvider: 'nope' }).weatherProvider, 'windy');
 });
 
+test('sanitizeConfig falls back to the ski activity and drops invalid checklist entries', () => {
+  const config = sanitizeConfig({
+    activity: 'snowshoeing',
+    checklist: {
+      ski: ['transceiver', 'not a valid id', '<script>'],
+      sled: 'tether'
+    }
+  });
+
+  assert.equal(config.activity, 'ski');
+  assert.deepEqual(config.checklist, { ski: ['transceiver'], sled: [] });
+});
+
+test('cleanCheckedItems removes duplicates and unsupported values', () => {
+  assert.deepEqual(
+    cleanCheckedItems(['transceiver', 'transceiver', 'probe', null, 'Bad ID', '../x']),
+    ['transceiver', 'probe']
+  );
+  assert.deepEqual(cleanCheckedItems('not an array'), []);
+});
+
 test('mergeSettings accepts valid changes and preserves window position', () => {
   const current = {
     ...defaultConfig(),
     theme: 'dark',
     weatherProvider: 'spotwx',
+    activity: 'ski',
+    checklist: { ski: ['transceiver'], sled: ['tether'] },
     windowPosition: { x: 100, y: 200 }
   };
   const result = mergeSettings(current, {
@@ -80,7 +114,8 @@ test('mergeSettings accepts valid changes and preserves window position', () => 
     longitude: -115.5708,
     avalancheAreaId: 'abcdef123456',
     alwaysOnTop: false,
-    theme: 'system'
+    theme: 'system',
+    activity: 'sled'
   });
 
   assert.equal(result.ok, true);
@@ -91,6 +126,8 @@ test('mergeSettings accepts valid changes and preserves window position', () => 
   assert.equal(result.config.alwaysOnTop, false);
   assert.equal(result.config.theme, 'system');
   assert.equal(result.config.weatherProvider, 'spotwx');
+  assert.equal(result.config.activity, 'sled');
+  assert.deepEqual(result.config.checklist, { ski: ['transceiver'], sled: ['tether'] });
   assert.deepEqual(result.config.windowPosition, { x: 100, y: 200 });
 });
 
@@ -112,6 +149,7 @@ test('mergeSettings rejects bad input', () => {
   assert.equal(mergeSettings(current, { ...base, avalancheAreaId: 'bad id' }).ok, false);
   assert.equal(mergeSettings(current, { ...base, alwaysOnTop: 'yes' }).ok, false);
   assert.equal(mergeSettings(current, { ...base, theme: 'neon' }).ok, false);
+  assert.equal(mergeSettings(current, { ...base, activity: 'snowshoeing' }).ok, false);
   assert.equal(mergeSettings(current, null).ok, false);
 });
 

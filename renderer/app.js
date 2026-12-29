@@ -40,6 +40,7 @@
       loading: 'Loading SpotWx forecast…'
     }
   };
+  const PACKING_DATA = window.PACKING_CHECKLIST_DATA;
   const darkSchemeMedia = window.matchMedia('(prefers-color-scheme: dark)');
 
   const state = {
@@ -66,6 +67,14 @@
     placeSearchTimer: null,
     mapOpen: false,
     mapLookupSeq: 0,
+    activeView: 'conditions',
+    packSections: {},
+    packTooltip: {
+      pinned: null,
+      hovered: null,
+      focused: null,
+      shownButton: null
+    },
     pinSupported: false,
     resizeFrame: null
   };
@@ -75,6 +84,17 @@
     panel: document.getElementById('panel'),
     hero: document.getElementById('hero'),
     content: document.getElementById('content'),
+    viewSwitch: document.getElementById('view-switch'),
+    conditionsTab: document.getElementById('conditions-tab'),
+    packingTab: document.getElementById('packing-tab'),
+    conditionsView: document.getElementById('conditions-view'),
+    packingView: document.getElementById('packing-view'),
+    packingActivityLabel: document.getElementById('packing-activity-label'),
+    packingClear: document.getElementById('packing-clear'),
+    packingIntro: document.getElementById('packing-intro'),
+    packingContent: document.getElementById('packing-content'),
+    packingNote: document.getElementById('packing-note'),
+    packTooltip: document.getElementById('pack-tooltip'),
     placePrimary: document.getElementById('place-primary'),
     placeSecondary: document.getElementById('place-secondary'),
     pinButton: document.getElementById('pin-button'),
@@ -113,6 +133,7 @@
     settingsClose: document.getElementById('settings-close'),
     settingsForm: document.getElementById('settings-form'),
     themeSelect: document.getElementById('theme-select'),
+    activitySelect: document.getElementById('activity-select'),
     placeInput: document.getElementById('place-input'),
     placeSuggestions: document.getElementById('place-suggestions'),
     placeSearchStatus: document.getElementById('place-search-status'),
@@ -140,6 +161,7 @@
   let leafletMarker = null;
   let mapSelection = null;
   let mapLookupInFlight = false;
+  let packingSaveChain = Promise.resolve();
 
   init();
 
@@ -185,7 +207,7 @@
     });
     els.refreshButton.addEventListener('click', manualRefresh);
     els.settingsButton.addEventListener('click', openSettings);
-    els.closeButton.addEventListener('click', () => api.close());
+    els.closeButton.addEventListener('click', closeWidget);
     els.avalancheRetry.addEventListener('click', () => loadAvalanche({ reset: true }));
     els.avalancheSettings.addEventListener('click', openSettings);
     els.dayTabs.addEventListener('click', handleDayClick);
@@ -200,9 +222,16 @@
     els.mapPickButton.addEventListener('click', openMapPicker);
     els.mapCancel.addEventListener('click', () => closeMapPicker());
     els.mapApply.addEventListener('click', useMapSpot);
+    els.conditionsTab.addEventListener('click', () => setActiveView('conditions'));
+    els.packingTab.addEventListener('click', () => setActiveView('packing'));
+    els.viewSwitch.addEventListener('keydown', handleViewKeydown);
+    els.packingClear.addEventListener('click', clearPackingChecklist);
+    els.packingContent.addEventListener('change', handlePackingChange);
     darkSchemeMedia.addEventListener('change', updateThemeButton);
     document.addEventListener('click', handleExternalClick);
+    document.addEventListener('click', handlePackingOutsideClick);
     document.addEventListener('keydown', handleKeydown);
+    window.addEventListener('resize', () => hidePackTooltip({ clear: true }));
   }
 
   function setupResizeObserver() {
@@ -684,6 +713,423 @@
     announce(`Map location set to ${label}.`);
   }
 
+  function getPackingActivity() {
+    return state.config?.activity === 'sled' ? 'sled' : 'ski';
+  }
+
+  function getPackingActivityData(activity = getPackingActivity()) {
+    if (!PACKING_DATA || !PACKING_DATA.activities) return null;
+    return PACKING_DATA.activities[activity] || null;
+  }
+
+  function getPackingItem(activity, itemId) {
+    const item = PACKING_DATA?.items?.[itemId];
+    if (!item) return null;
+    const detail = PACKING_DATA?.activities?.[activity]?.itemDetails?.[itemId];
+    return detail ? { ...item, detail } : item;
+  }
+
+  function getPackingItemIds(activity = getPackingActivity()) {
+    const data = getPackingActivityData(activity);
+    if (!data) return [];
+    return [
+      ...data.essentials,
+      ...data.sections.flatMap((section) => section.items)
+    ];
+  }
+
+  function getPackingCheckedSet(activity = getPackingActivity()) {
+    const validIds = new Set(getPackingItemIds(activity));
+    const stored = state.config?.checklist?.[activity];
+    return new Set(
+      Array.isArray(stored) ? stored.filter((id) => validIds.has(id)) : []
+    );
+  }
+
+  function packingCheckedInOrder(activity, checkedSet) {
+    return getPackingItemIds(activity).filter((id) => checkedSet.has(id));
+  }
+
+  function isPackingSectionOpen(activity, sectionId) {
+    return Boolean(state.packSections?.[activity]?.[sectionId]);
+  }
+
+  function setPackingSectionOpen(activity, sectionId, open) {
+    if (!state.packSections[activity]) state.packSections[activity] = {};
+    state.packSections[activity][sectionId] = Boolean(open);
+  }
+
+  function createPackChevron() {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'icon pack-chevron');
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', '#icon-chevron');
+    svg.append(use);
+    return svg;
+  }
+
+  function renderPackingChecklist() {
+    if (!els.packingContent) return;
+    hidePackTooltip({ clear: true });
+    const activity = getPackingActivity();
+    const data = getPackingActivityData(activity);
+    if (!data) {
+      els.packingContent.replaceChildren();
+      return;
+    }
+
+    const checked = getPackingCheckedSet(activity);
+    els.packingActivityLabel.textContent = data.label;
+    els.packingIntro.textContent = data.intro;
+    els.packingNote.textContent = data.note;
+
+    const fragment = document.createDocumentFragment();
+    fragment.append(createPackSection(activity, {
+      id: 'essentials',
+      label: 'Essentials',
+      items: data.essentials
+    }, checked, false));
+    for (const section of data.sections) {
+      fragment.append(createPackSection(activity, section, checked, true));
+    }
+
+    els.packingContent.replaceChildren(fragment);
+    updatePackingCounts();
+  }
+
+  function createPackSection(activity, section, checked, collapsible) {
+    const sectionEl = document.createElement('section');
+    sectionEl.className = 'pack-section';
+    sectionEl.dataset.packSection = `${activity}-${section.id}`;
+
+    const body = document.createElement('div');
+    body.className = 'pack-section-body';
+    body.id = `pack-section-${activity}-${section.id}`;
+
+    if (collapsible) {
+      const open = isPackingSectionOpen(activity, section.id);
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'pack-section-toggle';
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.setAttribute('aria-controls', body.id);
+
+      const heading = document.createElement('span');
+      heading.className = 'pack-section-heading';
+      const title = document.createElement('span');
+      title.className = 'pack-section-title';
+      title.textContent = section.label;
+      const count = document.createElement('span');
+      count.className = 'pack-section-count';
+      heading.append(title, count);
+      toggle.append(heading, createPackChevron());
+      toggle.addEventListener('click', () => {
+        const next = !isPackingSectionOpen(activity, section.id);
+        setPackingSectionOpen(activity, section.id, next);
+        toggle.setAttribute('aria-expanded', String(next));
+        body.hidden = !next;
+        hidePackTooltip({ clear: true });
+        updatePackingCounts();
+      });
+
+      body.hidden = !open;
+      sectionEl.append(toggle, body);
+    } else {
+      const heading = document.createElement('div');
+      heading.className = 'pack-section-head';
+      const title = document.createElement('h3');
+      title.className = 'pack-section-title';
+      title.textContent = section.label;
+      const count = document.createElement('span');
+      count.className = 'pack-section-count';
+      heading.append(title, count);
+      sectionEl.append(heading, body);
+    }
+
+    if (section.note) {
+      const note = document.createElement('p');
+      note.className = 'pack-section-note';
+      note.textContent = section.note;
+      body.append(note);
+    }
+
+    const items = Array.isArray(section.items) ? section.items : [];
+    const rescueIds = items.filter((id) => PACKING_DATA.items[id]?.rescue);
+    const otherIds = items.filter((id) => !PACKING_DATA.items[id]?.rescue);
+
+    if (rescueIds.length > 0) {
+      const rescueList = document.createElement('div');
+      rescueList.className = 'pack-rescue-list';
+      for (const id of rescueIds) {
+        const item = createPackItem(activity, id, checked);
+        if (item) rescueList.append(item);
+      }
+      body.append(rescueList);
+    }
+
+    if (otherIds.length > 0) {
+      const grid = document.createElement('div');
+      grid.className = 'pack-grid';
+      for (const id of otherIds) {
+        const item = createPackItem(activity, id, checked);
+        if (item) grid.append(item);
+      }
+      body.append(grid);
+    }
+
+    return sectionEl;
+  }
+
+  function createPackItem(activity, itemId, checked) {
+    const item = getPackingItem(activity, itemId);
+    if (!item) return null;
+
+    const inputId = `pack-${activity}-${itemId}`;
+    const detailId = `pack-detail-${activity}-${itemId}`;
+    const isChecked = checked.has(itemId);
+    const wrapper = document.createElement('div');
+    wrapper.className = 'pack-item';
+    if (item.rescue) wrapper.classList.add('is-rescue');
+    if (isChecked) wrapper.classList.add('is-checked');
+
+    const label = document.createElement('label');
+    label.className = 'pack-item-main';
+    label.htmlFor = inputId;
+
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.id = inputId;
+    input.checked = isChecked;
+    input.dataset.packActivity = activity;
+    input.dataset.packItem = itemId;
+
+    const itemLabel = document.createElement('span');
+    itemLabel.className = 'pack-item-label';
+    itemLabel.textContent = item.label;
+    label.append(input, itemLabel);
+
+    if (item.rescue) {
+      const tag = document.createElement('span');
+      tag.className = 'pack-rescue-tag';
+      tag.textContent = 'Rescue';
+      label.append(tag);
+    }
+
+    const infoButton = document.createElement('button');
+    infoButton.type = 'button';
+    infoButton.className = 'pack-info-button';
+    infoButton.setAttribute('aria-label', `More information about ${item.label}`);
+    infoButton.setAttribute('aria-expanded', 'false');
+    infoButton.setAttribute('aria-controls', 'pack-tooltip');
+    infoButton.setAttribute('aria-describedby', detailId);
+    infoButton.dataset.packActivity = activity;
+    infoButton.dataset.packItem = itemId;
+    infoButton.dataset.packLabel = item.label;
+    infoButton.dataset.packDetail = item.detail;
+    const glyph = document.createElement('span');
+    glyph.setAttribute('aria-hidden', 'true');
+    glyph.textContent = 'i';
+    infoButton.append(glyph);
+    bindPackInfoButton(infoButton);
+
+    const detail = document.createElement('span');
+    detail.className = 'sr-only';
+    detail.id = detailId;
+    detail.textContent = item.detail;
+
+    wrapper.append(label, infoButton, detail);
+    return wrapper;
+  }
+
+  function bindPackInfoButton(button) {
+    button.addEventListener('pointerenter', () => {
+      state.packTooltip.hovered = button;
+      refreshPackTooltip();
+    });
+    button.addEventListener('pointerleave', () => {
+      if (state.packTooltip.hovered === button) state.packTooltip.hovered = null;
+      refreshPackTooltip();
+    });
+    button.addEventListener('focus', () => {
+      state.packTooltip.focused = button;
+      refreshPackTooltip();
+    });
+    button.addEventListener('blur', () => {
+      if (state.packTooltip.focused === button) state.packTooltip.focused = null;
+      refreshPackTooltip();
+    });
+    button.addEventListener('click', () => {
+      if (state.packTooltip.pinned === button) {
+        hidePackTooltip({ clear: true });
+        if (document.activeElement === button) button.blur();
+        return;
+      }
+      state.packTooltip.pinned = button;
+      refreshPackTooltip();
+    });
+  }
+
+  function refreshPackTooltip() {
+    if (!els.packTooltip) return;
+    const active = state.packTooltip.hovered
+      || state.packTooltip.focused
+      || state.packTooltip.pinned;
+    const previous = state.packTooltip.shownButton;
+
+    if (!active || !active.isConnected || state.activeView !== 'packing' || state.settingsOpen) {
+      if (previous) previous.setAttribute('aria-expanded', 'false');
+      state.packTooltip.shownButton = null;
+      els.packTooltip.hidden = true;
+      els.packTooltip.textContent = '';
+      return;
+    }
+
+    if (previous && previous !== active) {
+      previous.setAttribute('aria-expanded', 'false');
+    }
+    state.packTooltip.shownButton = active;
+    active.setAttribute('aria-expanded', 'true');
+    els.packTooltip.textContent = active.dataset.packDetail || '';
+    els.packTooltip.hidden = false;
+
+    const rect = active.getBoundingClientRect();
+    const tooltipRect = els.packTooltip.getBoundingClientRect();
+    const gap = 6;
+    const margin = 8;
+    let left = rect.left + (rect.width / 2) - (tooltipRect.width / 2);
+    left = Math.max(margin, Math.min(left, window.innerWidth - margin - tooltipRect.width));
+    let top = rect.top - tooltipRect.height - gap;
+    if (top < margin) top = rect.bottom + gap;
+    if (top + tooltipRect.height > window.innerHeight - margin) {
+      top = Math.max(margin, window.innerHeight - margin - tooltipRect.height);
+    }
+    els.packTooltip.style.left = `${Math.round(left)}px`;
+    els.packTooltip.style.top = `${Math.round(top)}px`;
+  }
+
+  function hidePackTooltip({ clear = true } = {}) {
+    if (clear) {
+      state.packTooltip.pinned = null;
+      state.packTooltip.hovered = null;
+      state.packTooltip.focused = null;
+    }
+    const previous = state.packTooltip.shownButton;
+    if (previous) previous.setAttribute('aria-expanded', 'false');
+    state.packTooltip.shownButton = null;
+    if (els.packTooltip) {
+      els.packTooltip.hidden = true;
+      els.packTooltip.textContent = '';
+    }
+  }
+
+  function handlePackingOutsideClick(event) {
+    if (event.target.closest('.pack-info-button')) return;
+    if (!state.packTooltip.pinned && !state.packTooltip.shownButton) return;
+    hidePackTooltip({ clear: true });
+  }
+
+  function updatePackingCounts() {
+    if (!els.packingContent) return;
+    for (const section of els.packingContent.querySelectorAll('.pack-section')) {
+      const inputs = section.querySelectorAll('input[type="checkbox"][data-pack-item]');
+      const checked = section.querySelectorAll('input[type="checkbox"][data-pack-item]:checked').length;
+      const count = section.querySelector('.pack-section-count');
+      if (count) count.textContent = `${checked} / ${inputs.length}`;
+    }
+    updatePackingClearButton();
+  }
+
+  function updatePackingClearButton() {
+    if (!els.packingClear) return;
+    const anyChecked = Boolean(
+      els.packingContent?.querySelector('input[type="checkbox"][data-pack-item]:checked')
+    );
+    const data = getPackingActivityData();
+    els.packingClear.disabled = !anyChecked;
+    els.packingClear.setAttribute(
+      'aria-label',
+      `Clear all checked items for ${data?.label || 'this activity'}`
+    );
+  }
+
+  function handlePackingChange(event) {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement) || input.type !== 'checkbox') return;
+    if (!input.dataset.packItem || !input.dataset.packActivity) return;
+    const activity = input.dataset.packActivity;
+    if (activity !== getPackingActivity()) return;
+
+    const checked = getPackingCheckedSet(activity);
+    if (input.checked) {
+      checked.add(input.dataset.packItem);
+    } else {
+      checked.delete(input.dataset.packItem);
+    }
+    state.config.checklist = state.config.checklist || { ski: [], sled: [] };
+    state.config.checklist[activity] = packingCheckedInOrder(activity, checked);
+
+    const row = input.closest('.pack-item');
+    if (row) row.classList.toggle('is-checked', input.checked);
+    updatePackingCounts();
+    queuePackingSave(activity);
+  }
+
+  function queuePackingSave(activity) {
+    const checked = packingCheckedInOrder(activity, getPackingCheckedSet(activity));
+    packingSaveChain = packingSaveChain.then(async () => {
+      try {
+        const result = await api.saveChecklist(activity, checked);
+        if (!result || !result.ok) {
+          announce(result?.error || 'The packing checklist could not be saved.');
+        }
+      } catch {
+        announce('The packing checklist could not be saved.');
+      }
+    });
+  }
+
+  function clearPackingChecklist() {
+    if (!state.config) return;
+    const activity = getPackingActivity();
+    const data = getPackingActivityData(activity);
+    if (!data) return;
+    hidePackTooltip({ clear: true });
+    state.config.checklist = state.config.checklist || { ski: [], sled: [] };
+    state.config.checklist[activity] = [];
+    renderPackingChecklist();
+    queuePackingSave(activity);
+    announce(`Packing Checklist cleared for ${data.label}.`);
+  }
+
+  function setActiveView(view) {
+    const nextView = view === 'packing' ? 'packing' : 'conditions';
+    state.activeView = nextView;
+    const conditionsActive = nextView === 'conditions';
+    els.conditionsTab.setAttribute('aria-selected', String(conditionsActive));
+    els.conditionsTab.tabIndex = conditionsActive ? 0 : -1;
+    els.packingTab.setAttribute('aria-selected', String(!conditionsActive));
+    els.packingTab.tabIndex = conditionsActive ? -1 : 0;
+    els.conditionsView.hidden = !conditionsActive;
+    els.packingView.hidden = conditionsActive;
+    hidePackTooltip({ clear: true });
+  }
+
+  function handleViewKeydown(event) {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    let next;
+    if (event.key === 'Home') {
+      next = 'conditions';
+    } else if (event.key === 'End') {
+      next = 'packing';
+    } else {
+      next = state.activeView === 'conditions' ? 'packing' : 'conditions';
+    }
+    setActiveView(next);
+    (next === 'conditions' ? els.conditionsTab : els.packingTab).focus();
+  }
+
   function applyConfigToUi() {
     if (!state.config) return;
     const { primary, secondary } = splitPlaceName(state.config.placeName);
@@ -693,6 +1139,8 @@
     els.placeSecondary.hidden = !secondary;
 
     updateWeatherProviderUi();
+    renderPackingChecklist();
+    setActiveView(state.activeView);
     document.title = 'Mountain Weather Widget';
     updateThemeButton();
   }
@@ -810,6 +1258,15 @@
     announce('Refreshing weather and avalanche conditions.');
     loadWeather();
     loadAvalanche();
+  }
+
+  async function closeWidget() {
+    try {
+      await packingSaveChain;
+    } catch {
+      // Closing should still work if a checklist save failed.
+    }
+    api.close();
   }
 
   function loadWeather() {
@@ -967,6 +1424,7 @@
     if (!state.config || state.settingsOpen) return;
     state.settingsOpen = true;
     state.settingsSaving = false;
+    hidePackTooltip({ clear: true });
     resetPlaceSearch();
     closeMapPicker({ restoreFocus: false });
 
@@ -974,6 +1432,7 @@
     els.latitudeInput.value = state.config.latitude;
     els.longitudeInput.value = state.config.longitude;
     els.themeSelect.value = state.config.theme;
+    els.activitySelect.value = getPackingActivity();
     els.pinCheckbox.checked = state.pinSupported ? Boolean(state.config.alwaysOnTop) : false;
     hideSettingsError();
     populateRegionSelect(state.config.avalancheAreaId || '');
@@ -1065,11 +1524,15 @@
       longitude,
       avalancheAreaId: els.regionSelect.value || null,
       alwaysOnTop: state.pinSupported ? els.pinCheckbox.checked : false,
-      theme: els.themeSelect.value
+      theme: els.themeSelect.value,
+      activity: els.activitySelect.value
     };
 
     setSettingsSaving(true);
     try {
+      // Let any pending checklist saves land first so this settings write
+      // cannot replace the latest checkbox state with an older copy.
+      await packingSaveChain;
       const result = await api.saveConfig(patch);
       if (!result || !result.ok) {
         showSettingsError(result?.error || 'The settings could not be saved. Try again.');
@@ -1103,6 +1566,14 @@
   }
 
   function handleKeydown(event) {
+    if (
+      event.key === 'Escape'
+      && (state.packTooltip.pinned || state.packTooltip.hovered || state.packTooltip.focused)
+    ) {
+      event.preventDefault();
+      hidePackTooltip({ clear: true });
+      return;
+    }
     if (!state.settingsOpen) return;
     if (event.key === 'Escape') {
       event.preventDefault();

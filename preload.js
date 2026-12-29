@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('widget', {
   togglePin: () => ipcRenderer.invoke('window:toggle-pin'),
   toggleTheme: () => ipcRenderer.invoke('theme:toggle'),
   setWeatherProvider: (provider) => ipcRenderer.invoke('weather:set-provider', provider),
+  saveChecklist: (activity, checked) => ipcRenderer.invoke('checklist:save', { activity, checked }),
   searchPlaces: (query, near) => ipcRenderer.invoke('location:search', { query, near }),
   reverseGeocode: (latitude, longitude) => ipcRenderer.invoke('location:reverse', { latitude, longitude }),
   setHeight: (height) => ipcRenderer.send('window:set-height', height),

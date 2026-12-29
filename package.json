@@ -2,8 +2,8 @@
   "name": "mountain-weather-widget",
   "productName": "Mountain Weather Widget",
   "desktopName": "mountain-weather-widget.desktop",
-  "version": "1.1.0",
-  "description": "A compact desktop widget showing local mountain weather from Windy or SpotWx and avalanche conditions from Avalanche Canada.",
+  "version": "1.2.0",
+  "description": "A compact desktop widget showing local mountain weather from Windy or SpotWx, avalanche conditions from Avalanche Canada, and a packing checklist.",
   "main": "main.js",
   "private": true,
   "scripts": {
